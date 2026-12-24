@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#09090c">
+<title>MarvelVault — Reviews</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800;900&family=DM+Sans:wght@400;500;600;700;800&display=swap');
+:root{--bg:#09090c;--panel:#111116;--line:#292932;--muted:#9696a3;--white:#f6f5f7;--red:#ed1d24}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 80% -15%,rgba(237,29,36,.16),transparent 38%),var(--bg);color:var(--white);font-family:'DM Sans',sans-serif;min-height:100vh}
+.topbar{height:64px;position:sticky;top:0;z-index:10;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 clamp(14px,4vw,64px);background:rgba(9,9,12,.92);border-bottom:1px solid rgba(255,255,255,.07)}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#fff;font:800 22px 'Barlow Condensed';letter-spacing:1.2px}
+.brand b{background:var(--red);padding:1px 7px 0;transform:skew(-7deg)}
+.brand span span{color:var(--red)}
+.back{border:1px solid var(--line);background:#15151b;color:#c9c7ce;border-radius:8px;padding:9px 11px;font-size:10px;font-weight:800;text-decoration:none}
+main{width:min(1000px,100%);margin:auto;padding:0 clamp(12px,4vw,40px) 45px}
+.eyebrow{color:#ff5c61;font-size:10px;font-weight:800;letter-spacing:2px;padding-top:28px}
+h1{font:900 clamp(38px,6vw,58px)/.95 'Barlow Condensed';text-transform:uppercase;margin:10px 0 9px}
+.subtitle{font-size:12px;color:var(--muted);margin:0 0 18px;line-height:1.6}
+.video-frame{aspect-ratio:16/9;background:#000;border:1px solid #303039;border-radius:12px;overflow:hidden;box-shadow:0 20px 70px #0008}
+.video-frame iframe{width:100%;height:100%;border:0;display:block}
+input{width:100%;margin:4px 0 16px;padding:13px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:#fff;font:inherit;font-size:16px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.card{display:block;padding:15px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:#fff;text-decoration:none}
+.card strong{display:block;font:800 20px 'Barlow Condensed';text-transform:uppercase}
+.card small{color:var(--muted);font-size:11px}
+.card:hover,.card.on{border-color:var(--red)}
+h2{font:800 25px 'Barlow Condensed';text-transform:uppercase;margin:32px 0 12px}
+footer{border-top:1px solid var(--line);margin-top:40px;padding-top:20px;font-size:10px;text-align:right}
+footer a{color:#777783;text-decoration:none}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<header class="topbar">
+ <a class="brand" href="./"><b>MV</b><span>MARVEL<span>VAULT</span></span></a>
+</header>
+<main>
+ <div class="eyebrow">● STREAM</div>
+ <h1 id="title">WATCH ONLINE</h1>
+ <p class="subtitle" id="sub">Loading reviews…</p>
+ <div class="video-frame" id="player" hidden></div>
+ <h2>All Movies/Shows</h2>
+ <input id="search" type="search" placeholder="Search title" aria-label="Search reviews">
+ <div class="list" id="list"></div>
+ <footer><a href="https://telegram.me/MCU_CINE">TELEGRAM.ME/MCU_CINE</a></footer>
+</main>
+
+<script>
+// PASTE YOUR NEW GOOGLE SHEET LINK BETWEEN THE QUOTES
+var SHEET_LINK = "https://docs.google.com/spreadsheets/d/1DS2BBziYJUUJMNUzfJ8XxrGPIWCd6luE/edit?usp=drivesdk&ouid=104794084731317752145&rtpof=true&sd=true";
+
+(function(){
+var $ = function(id){ return document.getElementById(id); };
+var reviews = [];
+
+function parseCSV(text){
+  var rows = [], row = [], cell = "", q = false;
+  for (var i = 0; i < text.length; i++){
+    var c = text[i];
+    if (q){
+      if (c === '"' && text[i+1] === '"'){ cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ','){ row.push(cell); cell = ""; }
+    else if (c === '\n'){ row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (c !== '\r') cell += c;
+  }
+  if (cell || row.length){ row.push(cell); rows.push(row); }
+  return rows;
+}
+
+// Accepts a full <iframe> embed code or just the video link
+function videoLink(value){
+  var m = value.match(/src\s*=\s*["']([^"']+)["']/i);
+  var url = (m ? m[1] : value).trim().replace(/&amp;/g, "&");
+  if (url.indexOf("//") === 0) url = "https:" + url;
+  return /^https:\/\/[^\s<>"]+$/i.test(url) ? url : "";
+}
+
+function slug(s){
+  return s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+}
+
+function add(parent, tag, text){
+  var el = document.createElement(tag);
+  el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+
+function drawList(){
+  var word = $("search").value.toLowerCase();
+  var current = location.hash.slice(1);
+  $("list").textContent = "";
+  reviews.forEach(function(r){
+    if (r.post.toLowerCase().indexOf(word) < 0) return;
+    var a = add($("list"), "a", "");
+    a.className = "card" + (r.id === current ? " on" : "");
+    a.href = "#" + r.id;
+    add(a, "strong", r.post);
+    add(a, "small", r.by || "Video review");
+  });
+}
+
+function show(){
+  var r = reviews.filter(function(x){ return x.id === location.hash.slice(1); })[0];
+  var box = $("player");
+  box.textContent = "";
+  box.hidden = !r;
+  $("title").textContent = r ? r.post + " Review" : "Video Reviews";
+  $("sub").textContent = r ? r.by : "Choose a review below.";
+  document.title = "MarvelVault — " + (r ? r.post + " Review" : "Reviews");
+  if (r){
+    var f = document.createElement("iframe");
+    f.title = r.post + " review";
+    f.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write";
+    f.allowFullscreen = true;
+    f.referrerPolicy = "origin-when-cross-origin";
+    f.src = r.url;
+    box.appendChild(f);
+    window.scrollTo(0, 0);
+  }
+  drawList();
+}
+
+var id = (SHEET_LINK.match(/\/d\/([\w-]+)/) || [])[1];
+if (!id){ $("sub").textContent = "by mibssm"; return; }
+
+fetch("https://docs.google.com/spreadsheets/d/" + id + "/gviz/tq?tqx=out:csv&headers=1&sheet=Reviews&t=" + Date.now())
+.then(function(res){ if (!res.ok) throw new Error(); return res.text(); })
+.then(function(text){
+  var rows = parseCSV(text);
+  var head = (rows.shift() || []).map(function(h){ return h.trim().toLowerCase(); });
+  var n = head.indexOf("movie name"), y = head.indexOf("year"), v = head.indexOf("video"), b = head.indexOf("subtitle");
+  if (n < 0 || y < 0 || v < 0){ $("sub").textContent = "Add a tab named Reviews with the headers Movie name, Year, Video, Subtitle."; return; }
+  rows.forEach(function(row){
+    var name = (row[n] || "").trim(), year = (row[y] || "").trim();
+    var post = name && year ? name + " (" + year + ")" : name, url = videoLink(row[v] || "");
+    if (!post || !url) return;
+    reviews.push({ post: post, url: url, id: slug(post), by: b < 0 ? "" : (row[b] || "").trim() });
+  });
+  $("search").addEventListener("input", drawList);
+  window.addEventListener("hashchange", show);
+  show();
+  if (!reviews.length) $("sub").textContent = "No reviews added yet.";
+})
+.catch(function(){ $("sub").textContent = "Could not read the sheet. Check sharing is set to Anyone with the link – Viewer, then refresh."; });
+})();
+</script>
+</body>
+</html>

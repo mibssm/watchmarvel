@@ -27,6 +27,10 @@ input{width:100%;margin:4px 0 16px;padding:13px;border-radius:10px;border:1px so
 .card strong{display:block;font:800 20px 'Barlow Condensed';text-transform:uppercase}
 .card small{color:var(--muted);font-size:11px}
 .card:hover,.card.on{border-color:var(--red)}
+.eps{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.eps a{padding:11px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:#fff;text-decoration:none;font-size:12px;font-weight:800}
+.eps a.on{background:var(--red);border-color:var(--red)}
+.season{font:800 18px 'Barlow Condensed';text-transform:uppercase;margin-top:18px}
 h2{font:800 25px 'Barlow Condensed';text-transform:uppercase;margin:32px 0 12px}
 footer{border-top:1px solid var(--line);margin-top:40px;padding-top:20px;font-size:10px;text-align:right}
 footer a{color:#777783;text-decoration:none}
@@ -38,19 +42,22 @@ footer a{color:#777783;text-decoration:none}
  <a class="brand" href="./"><b>MV</b><span>MARVEL<span>VAULT</span></span></a>
 </header>
 <main>
- <div class="eyebrow">● STREAM</div>
- <h1 id="title">WATCH ONLINE</h1>
+ <div class="eyebrow">● WATCH</div>
+ <h1 id="title">Video Reviews</h1>
  <p class="subtitle" id="sub">Loading reviews…</p>
  <div class="video-frame" id="player" hidden></div>
- <h2>All Movies/Shows</h2>
- <input id="search" type="search" placeholder="Search title" aria-label="Search reviews">
+ <div id="episodes"></div>
+ <div id="browse" hidden>
+ <h2>All reviews</h2>
+ <input id="search" type="search" placeholder="Search reviews" aria-label="Search reviews">
  <div class="list" id="list"></div>
  <footer><a href="https://telegram.me/MCU_CINE">TELEGRAM.ME/MCU_CINE</a></footer>
+ </div>
 </main>
 
 <script>
 // PASTE YOUR NEW GOOGLE SHEET LINK BETWEEN THE QUOTES
-var SHEET_LINK = "https://docs.google.com/spreadsheets/d/1DS2BBziYJUUJMNUzfJ8XxrGPIWCd6luE/edit?usp=drivesdk&ouid=104794084731317752145&rtpof=true&sd=true";
+var SHEET_LINK = "https://docs.google.com/spreadsheets/d/1ZJ3iMgOd9Hny42VMLRhONAQgHFtexPni/edit?usp=drivesdk&ouid=104794084731317752145&rtpof=true&sd=true";
 
 (function(){
 var $ = function(id){ return document.getElementById(id); };
@@ -94,26 +101,50 @@ function add(parent, tag, text){
 
 function drawList(){
   var word = $("search").value.toLowerCase();
-  var current = location.hash.slice(1);
+  var seen = Object.create(null);
   $("list").textContent = "";
   reviews.forEach(function(r){
-    if (r.post.toLowerCase().indexOf(word) < 0) return;
+    if (seen[r.id] || r.post.toLowerCase().indexOf(word) < 0) return;
+    seen[r.id] = true;
+    var count = reviews.filter(function(x){ return x.id === r.id && x.e; }).length;
     var a = add($("list"), "a", "");
-    a.className = "card" + (r.id === current ? " on" : "");
+    a.className = "card";
     a.href = "#" + r.id;
     add(a, "strong", r.post);
-    add(a, "small", r.by || "Video review");
+    add(a, "small", count ? count + (count > 1 ? " episodes" : " episode") : r.by || "Video review");
+  });
+}
+
+function drawEpisodes(r){
+  var box = $("episodes"), season = 0, row;
+  box.textContent = "";
+  if (!r || !r.e) return;
+  reviews.forEach(function(x){
+    if (x.id !== r.id || !x.e) return;
+    if (x.s !== season){
+      season = x.s;
+      add(box, "div", "Season " + season).className = "season";
+      row = add(box, "div", "");
+      row.className = "eps";
+    }
+    var a = add(row, "a", "Episode " + x.e);
+    a.href = "#" + x.link;
+    if (x === r) a.className = "on";
   });
 }
 
 function show(){
-  var r = reviews.filter(function(x){ return x.id === location.hash.slice(1); })[0];
+  var h = location.hash.slice(1);
+  var r = reviews.filter(function(x){ return x.link === h; })[0] ||
+          reviews.filter(function(x){ return x.id === h; })[0];
   var box = $("player");
   box.textContent = "";
   box.hidden = !r;
-  $("title").textContent = r ? r.post + " Review" : "Video Reviews";
-  $("sub").textContent = r ? r.by : "Choose a review below.";
-  document.title = "MarvelVault — " + (r ? r.post + " Review" : "Reviews");
+  $("browse").hidden = !!r;
+  $("title").textContent = r ? r.post : "Video Reviews";
+  $("sub").textContent = r ? [r.e ? "Season " + r.s + " · Episode " + r.e : "", r.by].filter(Boolean).join(" — ") : "Choose a review below.";
+  document.title = "MarvelVault — " + (r ? r.post : "Reviews");
+  drawEpisodes(r);
   if (r){
     var f = document.createElement("iframe");
     f.title = r.post + " review";
@@ -128,23 +159,45 @@ function show(){
 }
 
 var id = (SHEET_LINK.match(/\/d\/([\w-]+)/) || [])[1];
-if (!id){ $("sub").textContent = "by mibssm"; return; }
+if (!id){ $("sub").textContent = "Paste your Google Sheet link in index.html."; return; }
 
-fetch("https://docs.google.com/spreadsheets/d/" + id + "/gviz/tq?tqx=out:csv&headers=1&sheet=Reviews&t=" + Date.now())
-.then(function(res){ if (!res.ok) throw new Error(); return res.text(); })
-.then(function(text){
-  var rows = parseCSV(text);
-  var head = (rows.shift() || []).map(function(h){ return h.trim().toLowerCase(); });
-  var n = head.indexOf("movie name"), y = head.indexOf("year"), v = head.indexOf("video"), b = head.indexOf("subtitle");
-  if (n < 0 || y < 0 || v < 0){ $("sub").textContent = "Add a tab named Reviews with the headers Movie name, Year, Video, Subtitle."; return; }
-  rows.forEach(function(row){
-    var name = (row[n] || "").trim(), year = (row[y] || "").trim();
-    var post = name && year ? name + " (" + year + ")" : name, url = videoLink(row[v] || "");
-    if (!post || !url) return;
-    reviews.push({ post: post, url: url, id: slug(post), by: b < 0 ? "" : (row[b] || "").trim() });
+function tab(name){
+  return fetch("https://docs.google.com/spreadsheets/d/" + id + "/gviz/tq?tqx=out:csv&headers=1&sheet=" + name + "&t=" + Date.now())
+    .then(function(res){ if (!res.ok) throw new Error(); return res.text(); })
+    .then(function(text){
+      var rows = parseCSV(text);
+      var head = (rows.shift() || []).map(function(h){ return h.trim().toLowerCase(); });
+      return { head: head, rows: rows.map(function(row){
+        var o = {};
+        head.forEach(function(h, i){ o[h] = (row[i] || "").trim(); });
+        return o;
+      }) };
+    });
+}
+var num = function(v){ return parseInt((v || "").replace(/\D/g, ""), 10) || 0; };
+
+Promise.all([tab("Titles"), tab("Links")]).then(function(data){
+  var titles = data[0], links = data[1];
+  if (titles.head.indexOf("title") < 0 || links.head.indexOf("video") < 0){
+    $("sub").textContent = "Check the Titles and Links tabs and their headers.";
+    return;
+  }
+  var known = Object.create(null);
+  titles.rows.forEach(function(t){
+    if (!t.title) return;
+    var post = t.year ? t.title + " (" + t.year + ")" : t.title;
+    known[slug(post)] = post;
+  });
+  links.rows.forEach(function(l){
+    var key = slug(l.post || ""), url = videoLink(l.video || "");
+    if (!known[key] || !url) return;
+    var e = num(l.episode), season = e ? num(l.season) || 1 : 0;
+    reviews.push({ post: known[key], url: url, id: key, by: l.subtitle || "",
+      s: season, e: e, link: key + (e ? "-s" + season + "e" + e : "") });
   });
   $("search").addEventListener("input", drawList);
   window.addEventListener("hashchange", show);
+  reviews.sort(function(x, z){ return x.s - z.s || x.e - z.e; });
   show();
   if (!reviews.length) $("sub").textContent = "No reviews added yet.";
 })
